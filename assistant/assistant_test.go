@@ -151,6 +151,33 @@ func TestMemoryStatusLevels(t *testing.T) {
 	}
 }
 
+func TestMemoryGuardCanBeDisabled(t *testing.T) {
+	a, _ := newAssistant(llm.NewFake(llm.Response{Text: "ok"}), vector.HashEmbedder{}, "")
+	a.readMemory = memoryReader(100)
+	a.SetMemoryGuard(false)
+	if _, err := a.Ask("oi", nil); err != nil {
+		t.Fatalf("guard off must allow asking: %v", err)
+	}
+}
+
+func TestClosedBeatsLowMemory(t *testing.T) {
+	a, _ := newAssistant(llm.NewFake(), vector.HashEmbedder{}, "")
+	a.readMemory = memoryReader(100)
+	a.Close()
+	if _, err := a.Ask("oi", nil); err == nil || errors.Is(err, ErrLowMemory) {
+		t.Fatalf("want closed error, got %v", err)
+	}
+}
+
+func TestSuggestQuestionsRefusesWhenMemoryCritical(t *testing.T) {
+	a, _ := newAssistant(llm.NewFake(llm.Response{Text: "x"}), vector.HashEmbedder{}, "")
+	_ = a.AddRecord("a", "A", "2026-01-01", "texto")
+	a.readMemory = memoryReader(100)
+	if _, err := a.SuggestQuestions(); !errors.Is(err, ErrLowMemory) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestMemoryUnreadableIsNotBlocking(t *testing.T) {
 	a, _ := newAssistant(llm.NewFake(llm.Response{Text: "ok"}), vector.HashEmbedder{}, "")
 	a.readMemory = func() (*Memory, error) { return nil, errors.New("no /proc") }

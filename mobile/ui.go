@@ -86,6 +86,7 @@ func (u *UI) handle(gtx layout.Context) {
 		return
 	}
 	question := strings.TrimSpace(u.input.Text())
+	warning := u.asker.MemoryWarning()
 	u.mu.Lock()
 	if question == "" || u.busy {
 		u.mu.Unlock()
@@ -93,7 +94,7 @@ func (u *UI) handle(gtx layout.Context) {
 	}
 	u.busy = true
 	u.stopped = false
-	if warning := u.asker.MemoryWarning(); warning != "" {
+	if warning != "" {
 		u.messages = append(u.messages, message{text: "⚠ " + warning})
 	}
 	u.messages = append(u.messages, message{fromUser: true, text: question}, message{})

@@ -25,6 +25,10 @@ func (m *Model) NeededMB() int64 {
 	return m.SizeMB*13/10 + memoryHeadroomMB
 }
 
+func (m *Model) fitsMB() int64 {
+	return m.NeededMB() + loadMarginMB
+}
+
 var chatModels = []Model{
 	{
 		ID: "gemma3-4b", Name: "Gemma 3 4B",
@@ -75,16 +79,16 @@ func CatalogAt(i int) *Model {
 func Recommend(totalMB, availMB int64) (*Model, error) {
 	for i := range chatModels {
 		m := chatModels[i]
-		if totalMB >= m.MinTotalMB && availMB >= m.NeededMB() {
+		if totalMB >= m.MinTotalMB && availMB >= m.fitsMB() {
 			return &m, nil
 		}
 	}
 	return nil, ErrNoModelFits
 }
 
-// RecommendEmbedder returns the embedding model when memory allows it after the chat model, else nil.
-func RecommendEmbedder(totalMB, availMB int64, chat *Model) *Model {
-	if chat == nil || totalMB < embedModel.MinTotalMB || availMB < chat.NeededMB()+embedModel.NeededMB() {
+// RecommendEmbedder depends on total memory only, so the choice stays stable across launches.
+func RecommendEmbedder(totalMB int64) *Model {
+	if totalMB < embedModel.MinTotalMB {
 		return nil
 	}
 	m := embedModel
@@ -103,6 +107,7 @@ func readMeminfo(path string) (*Memory, error) {
 	}
 	defer f.Close()
 	var mem Memory
+	var haveTotal, haveAvail bool
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
@@ -116,11 +121,13 @@ func readMeminfo(path string) (*Memory, error) {
 		switch fields[0] {
 		case "MemTotal:":
 			mem.TotalMB = kb / 1024
+			haveTotal = true
 		case "MemAvailable:":
 			mem.AvailMB = kb / 1024
+			haveAvail = true
 		}
 	}
-	if mem.TotalMB == 0 || mem.AvailMB == 0 {
+	if !haveTotal || !haveAvail {
 		return nil, fmt.Errorf("assistant: cannot parse %s", path)
 	}
 	return &mem, sc.Err()

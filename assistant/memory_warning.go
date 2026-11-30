@@ -23,6 +23,9 @@ type MemoryStatus struct {
 
 // CheckBeforeLoad reports whether the device has room to load the model.
 func CheckBeforeLoad(availMB int64, m *Model) *MemoryStatus {
+	if m == nil {
+		return &MemoryStatus{Level: MemoryCritical, AvailMB: availMB, Message: "Nenhum modelo selecionado."}
+	}
 	needed := m.NeededMB()
 	st := &MemoryStatus{AvailMB: availMB, NeededMB: needed}
 	switch {

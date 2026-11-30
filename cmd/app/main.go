@@ -40,4 +40,9 @@ func (s askerAdapter) Ask(q string, l interface{ OnToken(string) }) (string, err
 
 func (s askerAdapter) Cancel() { s.a.Cancel() }
 
-func (s askerAdapter) MemoryWarning() string { return s.a.MemoryStatus().Message }
+func (s askerAdapter) MemoryWarning() string {
+	if st := s.a.MemoryStatus(); st.Level == assistant.MemoryLow {
+		return st.Message
+	}
+	return ""
+}

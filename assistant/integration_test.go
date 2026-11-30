@@ -31,10 +31,13 @@ func TestRealModelAnswersFromRecords(t *testing.T) {
 		}
 	}
 
-	questions := []struct{ q, mustContain, mustNotContain string }{
-		{"Qual a dose da minha losartana?", "50", ""},
-		{"Tenho alguma alergia a medicamento?", "dipirona", ""},
-		{"Meu nível de ferritina está normal?", "baix", "elevad"},
+	questions := []struct {
+		q, mustContain string
+		mustNotContain []string
+	}{
+		{"Qual a dose da minha losartana?", "50 mg", []string{"500", "150 mg"}},
+		{"Tenho alguma alergia a medicamento?", "dipirona", []string{"não há", "não tem", "sem alergia"}},
+		{"Meu nível de ferritina está normal?", "baix", []string{"elevad", "alto", "alta"}},
 	}
 	for _, c := range questions {
 		a.Reset()
@@ -48,8 +51,10 @@ func TestRealModelAnswersFromRecords(t *testing.T) {
 		if !strings.Contains(strings.ToLower(got), c.mustContain) {
 			t.Errorf("answer to %q lacks %q", c.q, c.mustContain)
 		}
-		if c.mustNotContain != "" && strings.Contains(strings.ToLower(got), c.mustNotContain) {
-			t.Errorf("answer to %q wrongly says %q", c.q, c.mustNotContain)
+		for _, bad := range c.mustNotContain {
+			if strings.Contains(strings.ToLower(got), bad) {
+				t.Errorf("answer to %q wrongly says %q", c.q, bad)
+			}
 		}
 	}
 
