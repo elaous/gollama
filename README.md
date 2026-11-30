@@ -43,7 +43,7 @@ Set `GOLLAMA_TEST_MODEL` to a GGUF path to run the engine tests against a real m
 scripts/bind-android.sh
 ```
 
-produces `gollama.aar`. The Android build needs `ANDROID_NDK_HOME`. The Gio packages need the platform GUI libraries (Wayland, xkbcommon, X11) when built on Linux.
+produces `gollama.aar`. It needs `ANDROID_NDK_HOME` and the Android SDK (`platforms;android-34`) for gomobile. The Gio packages need the platform GUI libraries (Wayland, xkbcommon, X11) when built on Linux.
 
 ## Models
 
