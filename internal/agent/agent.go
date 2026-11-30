@@ -25,16 +25,17 @@ type Learner interface {
 }
 
 type Agent struct {
-	LLM       llm.Client
-	Tools     *tools.Registry
-	Memory    Recaller
-	Learner   Learner
-	Compactor Compactor
-	OnError   func(error)
-	OnToken   func(string)
-	System    string
-	Opts      llm.Options
-	MaxSteps  int
+	LLM           llm.Client
+	Tools         *tools.Registry
+	Memory        Recaller
+	Learner       Learner
+	Compactor     Compactor
+	OnError       func(error)
+	OnToken       func(string)
+	System        string
+	RecallHeading string
+	Opts          llm.Options
+	MaxSteps      int
 }
 
 func (a *Agent) Run(ctx context.Context, history []llm.Message, input string) (string, []llm.Message, error) {
@@ -52,7 +53,11 @@ func (a *Agent) Run(ctx context.Context, history []llm.Message, input string) (s
 			return "", history, err
 		}
 		if len(facts) > 0 {
-			system += "\n\nRelevant memories:\n- " + strings.Join(facts, "\n- ")
+			heading := a.RecallHeading
+			if heading == "" {
+				heading = "Relevant memories"
+			}
+			system += "\n\n" + heading + ":\n- " + strings.Join(facts, "\n- ")
 		}
 	}
 
