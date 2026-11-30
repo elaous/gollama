@@ -35,6 +35,49 @@ func TestAskGroundsAnswerInRecords(t *testing.T) {
 	}
 }
 
+func TestCancelReachesQueuedAsk(t *testing.T) {
+	a, err := newAssistant(llm.NewFake(llm.Response{Text: "ok"}), vector.HashEmbedder{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.askMu.Lock()
+	errc := make(chan error, 1)
+	go func() {
+		_, err := a.Ask("pergunta", nil)
+		errc <- err
+	}()
+	for {
+		a.stateMu.Lock()
+		n := len(a.active)
+		a.stateMu.Unlock()
+		if n == 1 {
+			break
+		}
+	}
+	a.Cancel()
+	a.askMu.Unlock()
+	if err := <-errc; err == nil {
+		t.Fatal("queued ask should be cancelled")
+	}
+}
+
+func TestClosedAssistantRejectsCalls(t *testing.T) {
+	a, _ := newAssistant(llm.NewFake(), vector.HashEmbedder{}, "")
+	a.Close()
+	if _, err := a.Ask("x", nil); err == nil {
+		t.Fatal("want error after Close")
+	}
+}
+
+func TestTruncatedAnswerIsFlagged(t *testing.T) {
+	fake := llm.NewFake(llm.Response{Text: "Tome 50 mg", Stop: llm.StopLength})
+	a, _ := newAssistant(fake, vector.HashEmbedder{}, "")
+	got, err := a.Ask("dose?", nil)
+	if err != nil || !strings.HasSuffix(got, "[resposta cortada]") {
+		t.Fatalf("got %q err %v", got, err)
+	}
+}
+
 func TestSuggestQuestionsNeedsRecords(t *testing.T) {
 	a, err := newAssistant(llm.NewFake(), vector.HashEmbedder{}, "")
 	if err != nil {

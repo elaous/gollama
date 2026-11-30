@@ -47,10 +47,45 @@ func New(e vector.Embedder, path string, topK int, minScore float32) (*Store, er
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(data, &s.docs); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+	var docs []Document
+	if err := json.Unmarshal(data, &docs); err != nil {
+		if mvErr := os.Rename(path, path+".corrupt"); mvErr != nil {
+			return nil, fmt.Errorf("parse %s: %w", path, err)
+		}
+		return s, nil
 	}
-	return s, s.rebuild()
+	if err := s.install(docs); err != nil || s.dimMismatch(context.Background()) {
+		docs, err = s.reembed(context.Background(), docs)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.install(docs); err != nil {
+			return nil, err
+		}
+		return s, s.save(docs)
+	}
+	return s, nil
+}
+
+func (s *Store) dimMismatch(ctx context.Context) bool {
+	if len(s.docs) == 0 {
+		return false
+	}
+	probe, err := s.Embedder.Embed(ctx, []string{"probe"})
+	return err != nil || len(probe) != 1 || len(probe[0]) != len(s.docs[0].Vecs[0])
+}
+
+func (s *Store) reembed(ctx context.Context, docs []Document) ([]Document, error) {
+	out := make([]Document, len(docs))
+	for i, d := range docs {
+		vecs, err := s.Embedder.Embed(ctx, d.Chunks)
+		if err != nil {
+			return nil, err
+		}
+		d.Vecs = vecs
+		out[i] = d
+	}
+	return out, nil
 }
 
 func (s *Store) Add(ctx context.Context, id, title, date, text string) error {
@@ -68,30 +103,42 @@ func (s *Store) Add(ctx context.Context, id, title, date, text string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	doc := Document{ID: id, Title: title, Date: date, Chunks: chunks, Vecs: vecs}
+	docs := make([]Document, 0, len(s.docs)+1)
 	replaced := false
-	for i := range s.docs {
-		if s.docs[i].ID == id {
-			s.docs[i] = doc
+	for _, d := range s.docs {
+		if d.ID == id {
+			d = doc
 			replaced = true
 		}
+		docs = append(docs, d)
 	}
 	if !replaced {
-		s.docs = append(s.docs, doc)
+		docs = append(docs, doc)
 	}
-	return s.commit()
+	return s.commit(docs)
 }
 
 func (s *Store) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	kept := s.docs[:0]
+	kept := make([]Document, 0, len(s.docs))
 	for _, d := range s.docs {
 		if d.ID != id {
 			kept = append(kept, d)
 		}
 	}
-	s.docs = kept
-	return s.commit()
+	return s.commit(kept)
+}
+
+func (s *Store) Overview(maxDocs int) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for i := len(s.docs) - 1; i >= 0 && len(out) < maxDocs; i-- {
+		d := s.docs[i]
+		out = append(out, fmt.Sprintf("[%s, %s] %s", d.Title, d.Date, d.Chunks[0]))
+	}
+	return out
 }
 
 func (s *Store) IDs() []string {
@@ -132,35 +179,55 @@ func (s *Store) Recall(ctx context.Context, query string) ([]string, error) {
 	return out, nil
 }
 
-func (s *Store) commit() error {
-	if err := s.rebuild(); err != nil {
+func (s *Store) commit(docs []Document) error {
+	if err := s.save(docs); err != nil {
 		return err
 	}
+	return s.install(docs)
+}
+
+func (s *Store) save(docs []Document) error {
 	if s.Path == "" {
 		return nil
 	}
-	data, err := json.Marshal(s.docs)
+	data, err := json.Marshal(docs)
 	if err != nil {
 		return err
 	}
 	tmp := s.Path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, s.Path)
 }
 
-func (s *Store) rebuild() error {
-	s.index = vector.NewStore()
-	s.owner = s.owner[:0]
-	for di, d := range s.docs {
+func (s *Store) install(docs []Document) error {
+	index := vector.NewStore()
+	var owner []int
+	for di, d := range docs {
+		if len(d.Vecs) != len(d.Chunks) {
+			return fmt.Errorf("records: %s has %d vectors for %d chunks", d.ID, len(d.Vecs), len(d.Chunks))
+		}
 		for ci, c := range d.Chunks {
-			if err := s.index.Add(c, d.Vecs[ci]); err != nil {
+			if err := index.Add(c, d.Vecs[ci]); err != nil {
 				return err
 			}
-			s.owner = append(s.owner, di)
+			owner = append(owner, di)
 		}
 	}
+	s.docs, s.index, s.owner = docs, index, owner
 	return nil
 }
 

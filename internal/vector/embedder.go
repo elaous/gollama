@@ -61,7 +61,16 @@ func (o *OllamaEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 	return out.Embeddings, nil
 }
 
+var accentFolder = strings.NewReplacer(
+	"á", "a", "à", "a", "â", "a", "ã", "a", "é", "e", "ê", "e", "í", "i",
+	"ó", "o", "ô", "o", "õ", "o", "ú", "u", "ü", "u", "ç", "c",
+)
+
 var stopwords = map[string]bool{
+	"o": true, "os": true, "as": true, "um": true, "uma": true, "de": true, "da": true,
+	"dos": true, "das": true, "em": true, "no": true, "na": true, "nos": true, "nas": true,
+	"que": true, "e": true, "para": true, "por": true, "com": true, "meu": true, "minha": true,
+	"qual": true, "quais": true, "como": true, "foi": true, "ser": true, "ao": true, "se": true,
 	"a": true, "an": true, "the": true, "is": true, "are": true, "was": true, "my": true,
 	"i": true, "me": true, "you": true, "your": true, "of": true, "on": true, "in": true,
 	"to": true, "and": true, "what": true, "do": true, "does": true, "it": true,
@@ -79,7 +88,7 @@ func (h HashEmbedder) Embed(_ context.Context, texts []string) ([][]float32, err
 	out := make([][]float32, len(texts))
 	for i, text := range texts {
 		v := make([]float32, dim)
-		words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		words := strings.FieldsFunc(accentFolder.Replace(strings.ToLower(text)), func(r rune) bool {
 			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 		})
 		for _, w := range words {

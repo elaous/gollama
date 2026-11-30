@@ -2,6 +2,8 @@
 package mobile
 
 import (
+	"context"
+	"errors"
 	"image/color"
 	"strings"
 	"sync"
@@ -93,7 +95,10 @@ func (u *UI) handle(gtx layout.Context) {
 		_, err := u.asker.Ask(question, tokenSink{u})
 		u.mu.Lock()
 		u.busy = false
-		if err != nil {
+		switch {
+		case errors.Is(err, context.Canceled):
+			u.messages[len(u.messages)-1].text += "\n[interrompido]"
+		case err != nil:
 			u.messages[len(u.messages)-1].text += "\n[erro: " + err.Error() + "]"
 		}
 		u.mu.Unlock()

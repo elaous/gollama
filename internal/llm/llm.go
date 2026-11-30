@@ -17,6 +17,7 @@ const (
 const (
 	StopEnd     = "end_turn"
 	StopToolUse = "tool_use"
+	StopLength  = "length"
 )
 
 type ToolCall struct {

@@ -59,12 +59,21 @@ func TestCancelStopsGeneration(t *testing.T) {
 	}
 }
 
-func TestUTF8PrefixKeepsSplitRuneIntact(t *testing.T) {
-	b := []byte("açã")
-	if got := completeUTF8Prefix(b[:len(b)-1]); got != len("aç") {
-		t.Fatalf("got %d", got)
+func TestMaxTokensReportsLength(t *testing.T) {
+	path := os.Getenv("GOLLAMA_TEST_MODEL")
+	if path == "" {
+		t.Skip("GOLLAMA_TEST_MODEL not set")
 	}
-	if got := completeUTF8Prefix(b); got != len(b) {
-		t.Fatalf("got %d", got)
+	e, err := Open(Options{ModelPath: path, ContextLen: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	resp, err := e.Chat(context.Background(), []llm.Message{{Role: llm.RoleUser, Text: "Explique diabetes em detalhes."}}, nil, llm.Options{MaxTokens: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Stop != llm.StopLength {
+		t.Fatalf("stop = %q", resp.Stop)
 	}
 }

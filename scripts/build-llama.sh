@@ -43,7 +43,6 @@ case "$target" in
       -DANDROID_PLATFORM=android-26
       -DANDROID_STL=c++_static
     )
-    [ "$target" = android-arm64 ] && args+=(-DCMAKE_C_FLAGS=-march=armv8.2-a+dotprod -DCMAKE_CXX_FLAGS=-march=armv8.2-a+dotprod)
     ;;
   *) echo "unknown target $target" >&2; exit 2 ;;
 esac

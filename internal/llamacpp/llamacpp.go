@@ -9,10 +9,12 @@ package llamacpp
 #cgo linux,!android,arm64 LDFLAGS: -L${SRCDIR}/lib/host
 #cgo android,arm64 LDFLAGS: -L${SRCDIR}/lib/android-arm64
 #cgo android,amd64 LDFLAGS: -L${SRCDIR}/lib/android-amd64
-#cgo LDFLAGS: -lllama -lggml -lggml-cpu -lggml-base -lstdc++ -lm
-#cgo android LDFLAGS: -llog
+#cgo LDFLAGS: -lllama -lggml -lggml-cpu -lggml-base -lm
+#cgo linux,!android LDFLAGS: -lstdc++
+#cgo android LDFLAGS: -llog -lc++_static -lc++abi
 #include <stdlib.h>
 #include "shim.h"
+void gl_backend_once(void);
 */
 import "C"
 
@@ -22,7 +24,6 @@ import (
 	"fmt"
 	"runtime/cgo"
 	"sync"
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/elaous/gollama/internal/llm"
@@ -51,6 +52,7 @@ func Open(o Options) (*Engine, error) {
 	if o.Threads <= 0 {
 		o.Threads = 4
 	}
+	backendOnce.Do(func() { C.gl_backend_once() })
 	path := C.CString(o.ModelPath)
 	defer C.free(unsafe.Pointer(path))
 	errBuf := (*C.char)(C.calloc(errBufLen, 1))
@@ -88,23 +90,20 @@ func (g *generation) push(piece []byte) bool {
 	g.pending = append(g.pending, piece...)
 	cut := completeUTF8Prefix(g.pending)
 	if cut > 0 && g.onToken != nil {
-		g.onToken(string(g.pending[:cut]))
+		g.onToken(validUTF8(g.pending[:cut]))
 	}
 	g.pending = append(g.pending[:0], g.pending[cut:]...)
 	return true
 }
 
-func completeUTF8Prefix(b []byte) int {
-	for back := 1; back <= utf8.UTFMax && back <= len(b); back++ {
-		if utf8.RuneStart(b[len(b)-back]) {
-			if utf8.FullRune(b[len(b)-back:]) {
-				return len(b)
-			}
-			return len(b) - back
-		}
+func (g *generation) flush() {
+	if len(g.pending) > 0 && g.onToken != nil {
+		g.onToken(validUTF8(g.pending))
 	}
-	return len(b)
+	g.pending = nil
 }
+
+var backendOnce sync.Once
 
 //export goTokenCallback
 func goTokenCallback(h C.uintptr_t, piece *C.char, n C.int) C.int {
@@ -115,6 +114,14 @@ func goTokenCallback(h C.uintptr_t, piece *C.char, n C.int) C.int {
 	return 1
 }
 
+//export goAbortCheck
+func goAbortCheck(h C.uintptr_t) C.int {
+	if cgo.Handle(h).Value().(*generation).ctx.Err() != nil {
+		return 1
+	}
+	return 0
+}
+
 var ErrContextFull = errors.New("llamacpp: prompt exceeds context window")
 
 func (g *Engine) ChatStream(ctx context.Context, msgs []llm.Message, _ []llm.ToolSpec, opts llm.Options, onToken func(string)) (llm.Response, error) {
@@ -123,12 +130,15 @@ func (g *Engine) ChatStream(ctx context.Context, msgs []llm.Message, _ []llm.Too
 	if g.e == nil {
 		return llm.Response{}, errors.New("llamacpp: engine closed")
 	}
+	if len(msgs) == 0 {
+		return llm.Response{}, errors.New("llamacpp: no messages")
+	}
 
 	roles := make([]*C.char, len(msgs))
 	contents := make([]*C.char, len(msgs))
 	for i, m := range msgs {
 		roles[i] = C.CString(chatRole(m.Role))
-		contents[i] = C.CString(m.Text)
+		contents[i] = C.CString(neutralize(m.Text))
 	}
 	defer func() {
 		for i := range msgs {
@@ -156,8 +166,12 @@ func (g *Engine) ChatStream(ctx context.Context, msgs []llm.Message, _ []llm.Too
 		C.int(len(msgs)), C.int(opts.MaxTokens), C.float(opts.Temperature), C.uintptr_t(h),
 		&nPrompt, &nGen, errBuf, errBufLen)
 
+	gen.flush()
+	stop := llm.StopEnd
 	switch rc {
 	case 0:
+	case C.GL_TRUNCATED:
+		stop = llm.StopLength
 	case C.GL_ERR_ABORTED:
 		return llm.Response{}, ctx.Err()
 	case C.GL_ERR_CONTEXT_FULL:
@@ -167,7 +181,7 @@ func (g *Engine) ChatStream(ctx context.Context, msgs []llm.Message, _ []llm.Too
 	}
 	return llm.Response{
 		Text:  string(text),
-		Stop:  llm.StopEnd,
+		Stop:  stop,
 		Usage: llm.Usage{InputTokens: int(nPrompt), OutputTokens: int(nGen)},
 	}, nil
 }
@@ -176,7 +190,7 @@ func (g *Engine) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolS
 	return g.ChatStream(ctx, msgs, tools, opts, nil)
 }
 
-func (g *Engine) Embed(_ context.Context, texts []string) ([][]float32, error) {
+func (g *Engine) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.e == nil {
@@ -185,12 +199,17 @@ func (g *Engine) Embed(_ context.Context, texts []string) ([][]float32, error) {
 	dim := int(C.gl_n_embd(g.e))
 	errBuf := (*C.char)(C.calloc(errBufLen, 1))
 	defer C.free(unsafe.Pointer(errBuf))
+	h := cgo.NewHandle(&generation{ctx: ctx})
+	defer h.Delete()
 	out := make([][]float32, len(texts))
 	for i, t := range texts {
-		ct := C.CString(t)
+		ct := C.CString(neutralize(t))
 		vec := make([]float32, dim)
-		rc := C.gl_embed(g.e, ct, (*C.float)(unsafe.Pointer(&vec[0])), C.int(dim), errBuf, errBufLen)
+		rc := C.gl_embed(g.e, ct, (*C.float)(unsafe.Pointer(&vec[0])), C.int(dim), C.uintptr_t(h), errBuf, errBufLen)
 		C.free(unsafe.Pointer(ct))
+		if rc == C.GL_ERR_ABORTED {
+			return nil, ctx.Err()
+		}
 		if rc != 0 {
 			return nil, fmt.Errorf("llamacpp: %s", C.GoString(errBuf))
 		}

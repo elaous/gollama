@@ -19,7 +19,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer a.Close()
 
 	go func() {
 		w := new(app.Window)
@@ -27,6 +26,7 @@ func main() {
 		if err := mobile.New(askerAdapter{a}).Run(w); err != nil {
 			log.Fatal(err)
 		}
+		a.Close()
 		os.Exit(0)
 	}()
 	app.Main()

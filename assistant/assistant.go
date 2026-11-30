@@ -39,14 +39,43 @@ type Config struct {
 }
 
 type Assistant struct {
-	mu      sync.Mutex
+	askMu   sync.Mutex
 	chat    llm.Client
 	records *records.Store
-	history []llm.Message
 	closers []func()
 
-	cancelMu sync.Mutex
-	cancel   context.CancelFunc
+	stateMu sync.Mutex
+	history []llm.Message
+	closed  bool
+	active  map[int]context.CancelFunc
+	nextID  int
+}
+
+type truncationNotice struct{ inner llm.Client }
+
+const truncatedSuffix = "\n[resposta cortada]"
+
+func (t truncationNotice) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolSpec, opts llm.Options) (llm.Response, error) {
+	resp, err := t.inner.Chat(ctx, msgs, tools, opts)
+	if err == nil && resp.Stop == llm.StopLength {
+		resp.Text += truncatedSuffix
+	}
+	return resp, err
+}
+
+func (t truncationNotice) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm.ToolSpec, opts llm.Options, onToken func(string)) (llm.Response, error) {
+	st, ok := t.inner.(llm.Streamer)
+	if !ok {
+		return t.Chat(ctx, msgs, tools, opts)
+	}
+	resp, err := st.ChatStream(ctx, msgs, tools, opts, onToken)
+	if err == nil && resp.Stop == llm.StopLength {
+		resp.Text += truncatedSuffix
+		if onToken != nil {
+			onToken(truncatedSuffix)
+		}
+	}
+	return resp, err
 }
 
 func New(cfg *Config) (*Assistant, error) {
@@ -85,11 +114,16 @@ func newAssistant(chat llm.Client, embedder vector.Embedder, recordsPath string)
 	if err != nil {
 		return nil, err
 	}
-	return &Assistant{chat: chat, records: store}, nil
+	return &Assistant{chat: truncationNotice{chat}, records: store, active: map[int]context.CancelFunc{}}, nil
 }
 
 func (a *Assistant) AddRecord(id, title, date, text string) error {
-	return a.records.Add(context.Background(), id, title, date, text)
+	ctx, done, err := a.begin()
+	if err != nil {
+		return err
+	}
+	defer done()
+	return a.records.Add(ctx, id, title, date, text)
 }
 
 func (a *Assistant) RemoveRecord(id string) error { return a.records.Remove(id) }
@@ -97,10 +131,16 @@ func (a *Assistant) RemoveRecord(id string) error { return a.records.Remove(id) 
 func (a *Assistant) RecordIDs() string { return strings.Join(a.records.IDs(), "\n") }
 
 func (a *Assistant) Ask(question string, l Listener) (string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	ctx, done := a.begin()
+	ctx, done, err := a.begin()
+	if err != nil {
+		return "", err
+	}
 	defer done()
+	a.askMu.Lock()
+	defer a.askMu.Unlock()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 
 	opts := llm.Options{Temperature: 0.2, MaxTokens: 512}
 	ag := &agent.Agent{
@@ -116,24 +156,29 @@ func (a *Assistant) Ask(question string, l Listener) (string, error) {
 	if l != nil {
 		ag.OnToken = l.OnToken
 	}
-	answer, history, err := ag.Run(ctx, a.history, question)
+	a.stateMu.Lock()
+	history := append([]llm.Message(nil), a.history...)
+	a.stateMu.Unlock()
+	answer, history, err := ag.Run(ctx, history, question)
 	if err != nil {
 		return "", err
 	}
+	a.stateMu.Lock()
 	a.history = history
+	a.stateMu.Unlock()
 	return answer, nil
 }
 
 func (a *Assistant) SuggestQuestions() (string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	ctx, done := a.begin()
-	defer done()
-
-	facts, err := a.records.Recall(ctx, "histórico médico diagnósticos medicamentos exames")
+	ctx, done, err := a.begin()
 	if err != nil {
 		return "", err
 	}
+	defer done()
+	a.askMu.Lock()
+	defer a.askMu.Unlock()
+
+	facts := a.records.Overview(8)
 	if len(facts) == 0 {
 		return "", errors.New("assistant: no records loaded")
 	}
@@ -145,33 +190,50 @@ func (a *Assistant) SuggestQuestions() (string, error) {
 }
 
 func (a *Assistant) Cancel() {
-	a.cancelMu.Lock()
-	defer a.cancelMu.Unlock()
-	if a.cancel != nil {
-		a.cancel()
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	for _, cancel := range a.active {
+		cancel()
 	}
 }
 
 func (a *Assistant) Reset() {
-	a.mu.Lock()
+	a.Cancel()
+	a.stateMu.Lock()
 	a.history = nil
-	a.mu.Unlock()
+	a.stateMu.Unlock()
 }
 
 func (a *Assistant) Close() {
+	a.stateMu.Lock()
+	if a.closed {
+		a.stateMu.Unlock()
+		return
+	}
+	a.closed = true
+	closers := a.closers
+	a.closers = nil
+	a.stateMu.Unlock()
 	a.Cancel()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, c := range a.closers {
+	for _, c := range closers {
 		c()
 	}
-	a.closers = nil
 }
 
-func (a *Assistant) begin() (context.Context, func()) {
+func (a *Assistant) begin() (context.Context, func(), error) {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	if a.closed {
+		return nil, nil, errors.New("assistant: closed")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a.cancelMu.Lock()
-	a.cancel = cancel
-	a.cancelMu.Unlock()
-	return ctx, cancel
+	id := a.nextID
+	a.nextID++
+	a.active[id] = cancel
+	return ctx, func() {
+		a.stateMu.Lock()
+		delete(a.active, id)
+		a.stateMu.Unlock()
+		cancel()
+	}, nil
 }
