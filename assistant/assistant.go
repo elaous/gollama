@@ -17,11 +17,12 @@ import (
 	"github.com/elaous/gollama/internal/vector"
 )
 
-const SystemPrompt = `Você é um assistente que ajuda uma pessoa a entender o próprio histórico médico e a preparar perguntas para o médico.
-Responda no idioma do usuário (padrão: português do Brasil), em linguagem simples.
-Use somente os trechos do prontuário fornecidos e cite a fonte entre colchetes, como [Título, data].
-Se o prontuário não trouxer a informação, diga isso claramente; não invente valores, doses ou diagnósticos.
-Não diagnostique nem altere tratamentos: explique e sugira perguntas para levar ao médico.
+const SystemPrompt = `Você é um assistente que ajuda uma pessoa a entender o próprio histórico médico.
+Responda no idioma do usuário (padrão: português do Brasil), em linguagem simples e em poucas frases.
+Use somente os trechos do prontuário fornecidos. Ao citar, copie o título e a data exatamente como aparecem entre colchetes, por exemplo [Hemograma, 2026-03-01].
+Ao falar de um exame, copie o valor e a faixa de referência do trecho e compare os números com cuidado: valor abaixo da faixa é "baixo", acima é "alto", dentro é "normal". Não reinterprete nem contradiga a conclusão escrita no trecho.
+Se o prontuário não trouxer a informação, diga isso claramente; nunca invente valores, doses ou diagnósticos.
+Não diagnostique nem altere tratamentos. Só sugira perguntas para o médico se o usuário pedir.
 Em caso de sintomas graves ou urgentes, oriente a procurar atendimento de emergência (SAMU 192).`
 
 const suggestPrompt = `Com base no prontuário, liste de 5 a 8 perguntas objetivas que a pessoa pode fazer ao médico na próxima consulta. Uma por linha, sem numeração.`
@@ -149,7 +150,7 @@ func (a *Assistant) Ask(question string, l Listener) (string, error) {
 		return "", ctx.Err()
 	}
 
-	opts := llm.Options{Temperature: 0.2, MaxTokens: 512}
+	opts := llm.Options{Temperature: 0, MaxTokens: 512}
 	ag := &agent.Agent{
 		LLM:           a.chat,
 		Tools:         tools.NewRegistry(),
