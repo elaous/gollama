@@ -1,0 +1,4 @@
+{
+  "llm": {"model": "llama3.1", "temperature": 0},
+  "memory": {"extract": true, "dedupe_score": 0.9}
+}
