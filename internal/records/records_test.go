@@ -102,7 +102,7 @@ func TestCorruptFileIsSetAside(t *testing.T) {
 	if len(s.IDs()) != 0 {
 		t.Fatal("want empty store")
 	}
-	if _, err := os.Stat(path + ".corrupt"); err != nil {
+	if matches, err := filepath.Glob(path + ".corrupt-*"); err != nil || len(matches) != 1 {
 		t.Fatal("corrupt file not preserved")
 	}
 }

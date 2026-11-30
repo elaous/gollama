@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/elaous/gollama/internal/vector"
 )
@@ -49,11 +50,12 @@ func New(e vector.Embedder, path string, topK int, minScore float32) (*Store, er
 	}
 	var docs []Document
 	if err := json.Unmarshal(data, &docs); err != nil {
-		if mvErr := os.Rename(path, path+".corrupt"); mvErr != nil {
+		if mvErr := os.Rename(path, fmt.Sprintf("%s.corrupt-%d", path, time.Now().Unix())); mvErr != nil {
 			return nil, fmt.Errorf("parse %s: %w", path, err)
 		}
 		return s, nil
 	}
+	docs = withChunks(docs)
 	if err := s.install(docs); err != nil || s.dimMismatch(context.Background()) {
 		docs, err = s.reembed(context.Background(), docs)
 		if err != nil {
@@ -65,6 +67,16 @@ func New(e vector.Embedder, path string, topK int, minScore float32) (*Store, er
 		return s, s.save(docs)
 	}
 	return s, nil
+}
+
+func withChunks(docs []Document) []Document {
+	kept := docs[:0]
+	for _, d := range docs {
+		if len(d.Chunks) > 0 {
+			kept = append(kept, d)
+		}
+	}
+	return kept
 }
 
 func (s *Store) dimMismatch(ctx context.Context) bool {
@@ -180,10 +192,15 @@ func (s *Store) Recall(ctx context.Context, query string) ([]string, error) {
 }
 
 func (s *Store) commit(docs []Document) error {
-	if err := s.save(docs); err != nil {
+	oldDocs, oldIndex, oldOwner := s.docs, s.index, s.owner
+	if err := s.install(docs); err != nil {
 		return err
 	}
-	return s.install(docs)
+	if err := s.save(docs); err != nil {
+		s.docs, s.index, s.owner = oldDocs, oldIndex, oldOwner
+		return err
+	}
+	return nil
 }
 
 func (s *Store) save(docs []Document) error {

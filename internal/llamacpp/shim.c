@@ -22,7 +22,8 @@ static void set_err(char *err, int errlen, const char *msg) {
 }
 
 static bool abort_cb(void *data) {
-    return goAbortCheck(((gl_engine *)data)->cb_handle) != 0;
+    uintptr_t h = ((gl_engine *)data)->cb_handle;
+    return h != 0 && goAbortCheck(h) != 0;
 }
 
 static void quiet_log(enum ggml_log_level level, const char *text, void *user) {
@@ -133,7 +134,7 @@ static int decode_tokens(gl_engine *e, llama_token *toks, int n) {
     return 0;
 }
 
-int gl_chat(gl_engine *e, const char **roles, const char **contents, int n_msgs, int max_tokens,
+static int gl_chat_impl(gl_engine *e, const char **roles, const char **contents, int n_msgs, int max_tokens,
             float temperature, uintptr_t cb_handle, int *n_prompt, int *n_gen, char *err, int errlen) {
     char *prompt = render_prompt(e, roles, contents, n_msgs);
     if (!prompt) {
@@ -213,7 +214,7 @@ int gl_chat(gl_engine *e, const char **roles, const char **contents, int n_msgs,
     return rc;
 }
 
-int gl_embed(gl_engine *e, const char *text, float *out, int dim, uintptr_t cb_handle, char *err, int errlen) {
+static int gl_embed_impl(gl_engine *e, const char *text, float *out, int dim, uintptr_t cb_handle, char *err, int errlen) {
     e->cb_handle = cb_handle;
     int len = (int)strlen(text);
     int cap = len + 64;
@@ -246,4 +247,17 @@ int gl_embed(gl_engine *e, const char *text, float *out, int dim, uintptr_t cb_h
     }
     memcpy(out, emb, sizeof(float) * dim);
     return 0;
+}
+
+int gl_chat(gl_engine *e, const char **roles, const char **contents, int n_msgs, int max_tokens,
+            float temperature, uintptr_t cb_handle, int *n_prompt, int *n_gen, char *err, int errlen) {
+    int rc = gl_chat_impl(e, roles, contents, n_msgs, max_tokens, temperature, cb_handle, n_prompt, n_gen, err, errlen);
+    e->cb_handle = 0;
+    return rc;
+}
+
+int gl_embed(gl_engine *e, const char *text, float *out, int dim, uintptr_t cb_handle, char *err, int errlen) {
+    int rc = gl_embed_impl(e, text, out, dim, cb_handle, err, errlen);
+    e->cb_handle = 0;
+    return rc;
 }

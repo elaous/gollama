@@ -34,6 +34,7 @@ type UI struct {
 	mu       sync.Mutex
 	messages []message
 	busy     bool
+	stopped  bool
 
 	input  widget.Editor
 	send   widget.Clickable
@@ -75,6 +76,9 @@ func (s tokenSink) OnToken(t string) {
 
 func (u *UI) handle(gtx layout.Context) {
 	if u.cancel.Clicked(gtx) {
+		u.mu.Lock()
+		u.stopped = true
+		u.mu.Unlock()
 		u.asker.Cancel()
 	}
 	if !u.send.Clicked(gtx) {
@@ -87,12 +91,19 @@ func (u *UI) handle(gtx layout.Context) {
 		return
 	}
 	u.busy = true
+	u.stopped = false
 	u.messages = append(u.messages, message{fromUser: true, text: question}, message{})
 	u.mu.Unlock()
 	u.input.SetText("")
 
 	go func() {
-		_, err := u.asker.Ask(question, tokenSink{u})
+		u.mu.Lock()
+		skip := u.stopped
+		u.mu.Unlock()
+		var err error = context.Canceled
+		if !skip {
+			_, err = u.asker.Ask(question, tokenSink{u})
+		}
 		u.mu.Lock()
 		u.busy = false
 		switch {

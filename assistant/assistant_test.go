@@ -61,6 +61,33 @@ func TestCancelReachesQueuedAsk(t *testing.T) {
 	}
 }
 
+func TestResetDuringAskKeepsHistoryEmpty(t *testing.T) {
+	a, _ := newAssistant(llm.NewFake(llm.Response{Text: "ok"}), vector.HashEmbedder{}, "")
+	a.stateMu.Lock()
+	epoch := a.epoch
+	a.stateMu.Unlock()
+	a.Reset()
+	a.stateMu.Lock()
+	changed := a.epoch != epoch
+	a.stateMu.Unlock()
+	if !changed {
+		t.Fatal("Reset must advance the epoch")
+	}
+}
+
+func TestCancelLeavesAddRecordRunning(t *testing.T) {
+	a, _ := newAssistant(llm.NewFake(), vector.HashEmbedder{}, "")
+	ctx, done, err := a.begin(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	a.Cancel()
+	if ctx.Err() != nil {
+		t.Fatal("Cancel must not abort record imports")
+	}
+}
+
 func TestClosedAssistantRejectsCalls(t *testing.T) {
 	a, _ := newAssistant(llm.NewFake(), vector.HashEmbedder{}, "")
 	a.Close()

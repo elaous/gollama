@@ -40,15 +40,22 @@ type Config struct {
 
 type Assistant struct {
 	askMu   sync.Mutex
+	raw     llm.Client
 	chat    llm.Client
 	records *records.Store
 	closers []func()
 
 	stateMu sync.Mutex
 	history []llm.Message
+	epoch   int
 	closed  bool
-	active  map[int]context.CancelFunc
+	active  map[int]activeCall
 	nextID  int
+}
+
+type activeCall struct {
+	cancel context.CancelFunc
+	isAsk  bool
 }
 
 type truncationNotice struct{ inner llm.Client }
@@ -114,11 +121,11 @@ func newAssistant(chat llm.Client, embedder vector.Embedder, recordsPath string)
 	if err != nil {
 		return nil, err
 	}
-	return &Assistant{chat: truncationNotice{chat}, records: store, active: map[int]context.CancelFunc{}}, nil
+	return &Assistant{raw: chat, chat: truncationNotice{chat}, records: store, active: map[int]activeCall{}}, nil
 }
 
 func (a *Assistant) AddRecord(id, title, date, text string) error {
-	ctx, done, err := a.begin()
+	ctx, done, err := a.begin(false)
 	if err != nil {
 		return err
 	}
@@ -131,7 +138,7 @@ func (a *Assistant) RemoveRecord(id string) error { return a.records.Remove(id) 
 func (a *Assistant) RecordIDs() string { return strings.Join(a.records.IDs(), "\n") }
 
 func (a *Assistant) Ask(question string, l Listener) (string, error) {
-	ctx, done, err := a.begin()
+	ctx, done, err := a.begin(true)
 	if err != nil {
 		return "", err
 	}
@@ -151,26 +158,29 @@ func (a *Assistant) Ask(question string, l Listener) (string, error) {
 		RecallHeading: "Trechos do prontuário",
 		MaxSteps:      1,
 		Opts:          opts,
-		Compactor:     &compact.Compactor{LLM: a.chat, MaxTokens: 1500, KeepLast: 4, Opts: opts},
+		Compactor:     &compact.Compactor{LLM: a.raw, MaxTokens: 1500, KeepLast: 4, Opts: opts},
 	}
 	if l != nil {
 		ag.OnToken = l.OnToken
 	}
 	a.stateMu.Lock()
 	history := append([]llm.Message(nil), a.history...)
+	epoch := a.epoch
 	a.stateMu.Unlock()
 	answer, history, err := ag.Run(ctx, history, question)
 	if err != nil {
 		return "", err
 	}
 	a.stateMu.Lock()
-	a.history = history
+	if a.epoch == epoch {
+		a.history = history
+	}
 	a.stateMu.Unlock()
 	return answer, nil
 }
 
 func (a *Assistant) SuggestQuestions() (string, error) {
-	ctx, done, err := a.begin()
+	ctx, done, err := a.begin(true)
 	if err != nil {
 		return "", err
 	}
@@ -182,18 +192,31 @@ func (a *Assistant) SuggestQuestions() (string, error) {
 	if len(facts) == 0 {
 		return "", errors.New("assistant: no records loaded")
 	}
-	resp, err := a.chat.Chat(ctx, []llm.Message{
+	resp, err := a.raw.Chat(ctx, []llm.Message{
 		{Role: llm.RoleSystem, Text: SystemPrompt + "\n\nTrechos do prontuário:\n- " + strings.Join(facts, "\n- ")},
 		{Role: llm.RoleUser, Text: suggestPrompt},
 	}, nil, llm.Options{Temperature: 0.4, MaxTokens: 400})
-	return strings.TrimSpace(resp.Text), err
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(resp.Text), nil
 }
 
 func (a *Assistant) Cancel() {
 	a.stateMu.Lock()
 	defer a.stateMu.Unlock()
-	for _, cancel := range a.active {
-		cancel()
+	for _, c := range a.active {
+		if c.isAsk {
+			c.cancel()
+		}
+	}
+}
+
+func (a *Assistant) cancelAll() {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	for _, c := range a.active {
+		c.cancel()
 	}
 }
 
@@ -201,6 +224,7 @@ func (a *Assistant) Reset() {
 	a.Cancel()
 	a.stateMu.Lock()
 	a.history = nil
+	a.epoch++
 	a.stateMu.Unlock()
 }
 
@@ -214,13 +238,13 @@ func (a *Assistant) Close() {
 	closers := a.closers
 	a.closers = nil
 	a.stateMu.Unlock()
-	a.Cancel()
+	a.cancelAll()
 	for _, c := range closers {
 		c()
 	}
 }
 
-func (a *Assistant) begin() (context.Context, func(), error) {
+func (a *Assistant) begin(isAsk bool) (context.Context, func(), error) {
 	a.stateMu.Lock()
 	defer a.stateMu.Unlock()
 	if a.closed {
@@ -229,7 +253,7 @@ func (a *Assistant) begin() (context.Context, func(), error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	id := a.nextID
 	a.nextID++
-	a.active[id] = cancel
+	a.active[id] = activeCall{cancel: cancel, isAsk: isAsk}
 	return ctx, func() {
 		a.stateMu.Lock()
 		delete(a.active, id)
