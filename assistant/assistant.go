@@ -142,11 +142,23 @@ func (a *Assistant) AddRecord(id, title, date, text string) error {
 	return a.records.Add(ctx, id, title, date, text)
 }
 
-func (a *Assistant) RemoveRecord(id string) error { return a.records.Remove(id) }
+var errNotInitialized = errors.New("assistant: create it with New")
 
-func (a *Assistant) RecordIDs() string { return strings.Join(a.records.IDs(), "\n") }
+func (a *Assistant) RemoveRecord(id string) error {
+	if a.records == nil {
+		return errNotInitialized
+	}
+	return a.records.Remove(id)
+}
 
-var ErrLowMemory = errors.New("assistant: memória insuficiente")
+func (a *Assistant) RecordIDs() string {
+	if a.records == nil {
+		return ""
+	}
+	return strings.Join(a.records.IDs(), "\n")
+}
+
+var errLowMemory = errors.New("assistant: memória insuficiente")
 
 func (a *Assistant) SetMemoryGuard(enabled bool) {
 	a.stateMu.Lock()
@@ -162,7 +174,7 @@ func (a *Assistant) checkMemory() error {
 		return nil
 	}
 	if st := a.MemoryStatus(); st.Level == MemoryCritical {
-		return fmt.Errorf("%w: %s", ErrLowMemory, st.Message)
+		return fmt.Errorf("%w: %s", errLowMemory, st.Message)
 	}
 	return nil
 }
@@ -283,6 +295,9 @@ func (a *Assistant) Close() {
 func (a *Assistant) begin(isAsk bool) (context.Context, func(), error) {
 	a.stateMu.Lock()
 	defer a.stateMu.Unlock()
+	if a.records == nil || a.chat == nil {
+		return nil, nil, errNotInitialized
+	}
 	if a.closed {
 		return nil, nil, errors.New("assistant: closed")
 	}

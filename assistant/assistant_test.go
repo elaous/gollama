@@ -125,7 +125,7 @@ func TestAskRefusesWhenMemoryCritical(t *testing.T) {
 	a, _ := newAssistant(fake, vector.HashEmbedder{}, "")
 	a.readMemory = memoryReader(200)
 	_, err := a.Ask("oi", nil)
-	if !errors.Is(err, ErrLowMemory) || !strings.Contains(err.Error(), "200 MB") {
+	if !errors.Is(err, errLowMemory) || !strings.Contains(err.Error(), "200 MB") {
 		t.Fatalf("err = %v", err)
 	}
 	if len(fake.Calls) != 0 {
@@ -164,7 +164,7 @@ func TestClosedBeatsLowMemory(t *testing.T) {
 	a, _ := newAssistant(llm.NewFake(), vector.HashEmbedder{}, "")
 	a.readMemory = memoryReader(100)
 	a.Close()
-	if _, err := a.Ask("oi", nil); err == nil || errors.Is(err, ErrLowMemory) {
+	if _, err := a.Ask("oi", nil); err == nil || errors.Is(err, errLowMemory) {
 		t.Fatalf("want closed error, got %v", err)
 	}
 }
@@ -173,7 +173,7 @@ func TestSuggestQuestionsRefusesWhenMemoryCritical(t *testing.T) {
 	a, _ := newAssistant(llm.NewFake(llm.Response{Text: "x"}), vector.HashEmbedder{}, "")
 	_ = a.AddRecord("a", "A", "2026-01-01", "texto")
 	a.readMemory = memoryReader(100)
-	if _, err := a.SuggestQuestions(); !errors.Is(err, ErrLowMemory) {
+	if _, err := a.SuggestQuestions(); !errors.Is(err, errLowMemory) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -197,4 +197,26 @@ func TestCheckBeforeLoad(t *testing.T) {
 	if st := CheckBeforeLoad(m.NeededMB()-1, m); st.Level != MemoryCritical || !strings.Contains(st.Message, m.Name) {
 		t.Fatalf("short: %+v", st)
 	}
+}
+
+func TestZeroValueAssistantFailsSafely(t *testing.T) {
+	a := &Assistant{}
+	if _, err := a.Ask("oi", nil); err == nil {
+		t.Fatal("Ask on zero value must error")
+	}
+	if err := a.AddRecord("a", "A", "2026-01-01", "x"); err == nil {
+		t.Fatal("AddRecord on zero value must error")
+	}
+	if _, err := a.SuggestQuestions(); err == nil {
+		t.Fatal("SuggestQuestions on zero value must error")
+	}
+	if err := a.RemoveRecord("a"); err == nil || a.RecordIDs() != "" {
+		t.Fatal("record calls on zero value must be safe")
+	}
+	if st := a.MemoryStatus(); st.Level != MemoryOK {
+		t.Fatalf("status %+v", st)
+	}
+	a.Cancel()
+	a.Reset()
+	a.Close()
 }

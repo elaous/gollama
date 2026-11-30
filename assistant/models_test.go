@@ -29,7 +29,7 @@ func TestRecommendPicksLargestThatFits(t *testing.T) {
 
 func TestRecommendRejectsTinyDevice(t *testing.T) {
 	for _, c := range [][2]int64{{1024, 800}, {8192, 1500}} {
-		if _, err := Recommend(c[0], c[1]); err != ErrNoModelFits {
+		if _, err := Recommend(c[0], c[1]); err != errNoModelFits {
 			t.Fatalf("Recommend(%d,%d) err = %v", c[0], c[1], err)
 		}
 	}

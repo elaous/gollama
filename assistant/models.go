@@ -63,7 +63,7 @@ type Memory struct {
 	AvailMB int64
 }
 
-var ErrNoModelFits = errors.New("assistant: no model fits this device's memory")
+var errNoModelFits = errors.New("assistant: no model fits this device's memory")
 
 func CatalogSize() int { return len(chatModels) }
 
@@ -83,7 +83,7 @@ func Recommend(totalMB, availMB int64) (*Model, error) {
 			return &m, nil
 		}
 	}
-	return nil, ErrNoModelFits
+	return nil, errNoModelFits
 }
 
 // RecommendEmbedder depends on total memory only, so the choice stays stable across launches.
