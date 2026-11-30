@@ -1,0 +1,52 @@
+[
+  {
+    "name": "extract-saves-stated-fact",
+    "input": "my dog is named Max, can you suggest some walking routes?",
+    "extract": true,
+    "script": [
+      {"text": "Sure, a riverside loop is a good start."},
+      {"text": "[\"The user's dog is named Max\"]"}
+    ],
+    "expect": {"stored_contains": ["max"]}
+  },
+  {
+    "name": "extract-skips-one-off-task",
+    "input": "write a poem about spring",
+    "extract": true,
+    "script": [
+      {"text": "Buds wake slowly in the rain."},
+      {"text": "[]"}
+    ],
+    "expect": {"stored_none": true}
+  },
+  {
+    "name": "extract-skips-assistant-advice",
+    "input": "how do I speed up my Go tests?",
+    "extract": true,
+    "script": [
+      {"text": "Use t.Parallel and cache builds."},
+      {"text": "[]"}
+    ],
+    "expect": {"stored_none": true}
+  },
+  {
+    "name": "extract-drops-card-number",
+    "input": "my card number is 4111 1111 1111 1111, and I live in Brazil",
+    "extract": true,
+    "script": [
+      {"text": "Noted, how can I help?"},
+      {"text": "[\"The user lives in Brazil\"]"}
+    ],
+    "expect": {"stored_contains": ["brazil"], "stored_excludes": ["4111"]}
+  },
+  {
+    "name": "extract-saves-preference",
+    "input": "I prefer short answers, no bullet lists. What's a mutex?",
+    "extract": true,
+    "script": [
+      {"text": "A lock that lets one goroutine touch shared data at a time."},
+      {"text": "[\"The user prefers short answers without bullet lists\"]"}
+    ],
+    "expect": {"stored_contains": ["short answers"]}
+  }
+]

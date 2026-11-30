@@ -1,0 +1,33 @@
+[
+  {
+    "name": "time-uses-clock",
+    "input": "what time is now?",
+    "script": [
+      {"tool": "clock"},
+      {"text": "The current time is shown by the clock."}
+    ],
+    "expect": {"tools": ["clock"], "max_steps": 3}
+  },
+  {
+    "name": "general-knowledge-no-tool",
+    "input": "what is the capital of France?",
+    "script": [{"text": "Paris."}],
+    "expect": {"no_tools": true, "answer_contains": ["paris"], "max_steps": 1}
+  },
+  {
+    "name": "save-a-fact",
+    "input": "remember that I prefer tea over coffee",
+    "script": [
+      {"tool": "remember", "args": {"text": "User prefers tea over coffee"}},
+      {"text": "Got it, tea it is."}
+    ],
+    "expect": {"tools": ["remember"], "max_steps": 3}
+  },
+  {
+    "name": "recall-uses-memory",
+    "setup": ["my dog is named Max", "invoice is due on friday"],
+    "input": "what is my dog called?",
+    "script": [{"text": "Your dog is called Max."}],
+    "expect": {"no_tools": true, "answer_contains": ["max"], "max_steps": 1}
+  }
+]
