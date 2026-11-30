@@ -39,3 +39,5 @@ func (s askerAdapter) Ask(q string, l interface{ OnToken(string) }) (string, err
 }
 
 func (s askerAdapter) Cancel() { s.a.Cancel() }
+
+func (s askerAdapter) MemoryWarning() string { return s.a.MemoryStatus().Message }

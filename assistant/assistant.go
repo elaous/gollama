@@ -4,6 +4,7 @@ package assistant
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -40,11 +41,12 @@ type Config struct {
 }
 
 type Assistant struct {
-	askMu   sync.Mutex
-	raw     llm.Client
-	chat    llm.Client
-	records *records.Store
-	closers []func()
+	askMu      sync.Mutex
+	readMemory func() (*Memory, error)
+	raw        llm.Client
+	chat       llm.Client
+	records    *records.Store
+	closers    []func()
 
 	stateMu sync.Mutex
 	history []llm.Message
@@ -122,7 +124,7 @@ func newAssistant(chat llm.Client, embedder vector.Embedder, recordsPath string)
 	if err != nil {
 		return nil, err
 	}
-	return &Assistant{raw: chat, chat: truncationNotice{chat}, records: store, active: map[int]activeCall{}}, nil
+	return &Assistant{readMemory: ReadMemory, raw: chat, chat: truncationNotice{chat}, records: store, active: map[int]activeCall{}}, nil
 }
 
 func (a *Assistant) AddRecord(id, title, date, text string) error {
@@ -138,7 +140,12 @@ func (a *Assistant) RemoveRecord(id string) error { return a.records.Remove(id) 
 
 func (a *Assistant) RecordIDs() string { return strings.Join(a.records.IDs(), "\n") }
 
+var ErrLowMemory = errors.New("assistant: memória insuficiente")
+
 func (a *Assistant) Ask(question string, l Listener) (string, error) {
+	if st := a.MemoryStatus(); st.Level == MemoryCritical {
+		return "", fmt.Errorf("%w: %s", ErrLowMemory, st.Message)
+	}
 	ctx, done, err := a.begin(true)
 	if err != nil {
 		return "", err
