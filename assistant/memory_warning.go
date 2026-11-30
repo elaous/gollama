@@ -41,6 +41,9 @@ func CheckBeforeLoad(availMB int64, m *Model) *MemoryStatus {
 
 // MemoryStatus reports the device's current free memory while the model is loaded.
 func (a *Assistant) MemoryStatus() *MemoryStatus {
+	if a.readMemory == nil {
+		return &MemoryStatus{}
+	}
 	mem, err := a.readMemory()
 	if err != nil {
 		return &MemoryStatus{}
