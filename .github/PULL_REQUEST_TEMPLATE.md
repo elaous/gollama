@@ -8,11 +8,11 @@
 
 ## Testing
 
-<!-- Commands run and results. `go vet ./...` and `go test ./...` MUST pass. -->
+<!-- Commands run and results. `go vet ./...` and `go test -race ./...` MUST pass. -->
 
 ## Checklist
 
-- [ ] `go vet ./...`, `go test ./...` and `golangci-lint run` pass locally
+- [ ] `go vet ./...`, `go test -race ./...` and `golangci-lint run` pass locally
 - [ ] Tests added or updated for behaviour changes
 - [ ] Documentation updated where behaviour or the Kotlin surface changed
 - [ ] No secrets, real medical data or personal data in the diff, tests or eval cases

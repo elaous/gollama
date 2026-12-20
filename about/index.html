@@ -1,9 +1,11 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gollama: how it works</title>
+<meta name="description" content="gollama answers questions about a person's own medical records on their phone, with a local llama.cpp model.">
+<link rel="icon" href="data:,">
 <style>
   :root { --ink: #16201d; --muted: #5d6a66; --paper: #f6faf8; --line: #c9d8d2; --accent: #1f6f5c; --warn: #8a5a12; }
   * { box-sizing: border-box; }
@@ -12,7 +14,8 @@
   h1 { font-size: 2.4rem; margin: 0 0 4px; }
   h2 { font-size: 1.3rem; margin: 40px 0 8px; color: var(--accent); }
   p.lead { color: var(--muted); font-size: 1.15rem; margin-top: 0; }
-  svg { width: 100%; height: auto; display: block; margin: 16px 0; }
+  .fig { overflow-x: auto; margin: 16px 0; }
+  svg { width: 100%; min-width: 560px; height: auto; display: block; }
   .box { fill: #fff; stroke: var(--line); stroke-width: 1.5; }
   .phone { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 4; }
   .t { font: 14px system-ui, sans-serif; fill: var(--ink); }
@@ -34,6 +37,7 @@
 <p class="lead">An on-device assistant that answers questions about a person's own medical records, so they can bring better questions to their doctor. Inference runs on the phone through llama.cpp, and no record leaves the device.</p>
 
 <h2>The picture</h2>
+<div class="fig">
 <svg viewBox="0 0 700 320" role="img" aria-labelledby="flow-title">
   <title id="flow-title">A question flows from the Android app through gollama's record store to the local model and back as a streamed answer</title>
   <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f6f5c"/></marker></defs>
@@ -48,26 +52,30 @@
   <path class="arr" d="M440 72H496"/><text class="s" x="446" y="64">recall</text>
   <path class="arr" d="M590 114V196"/><text class="s" x="598" y="160">saved</text>
   <path class="arr" d="M350 114V196"/><text class="s" x="358" y="160">question + excerpts</text>
-  <path class="arr" d="M260 232H105V118"/><text class="s" x="120" y="224">tokens, streamed</text>
+  <path class="arr" d="M300 196V118"/><text class="s" x="232" y="182">tokens</text>
+  <path class="arr" d="M256 96H194"/><text class="s" x="196" y="110">onToken</text>
 </svg>
+</div>
 
 <h2>A question, step by step</h2>
 <ol>
   <li>The app adds each record with <code>addRecord</code>. gollama splits the text into chunks, embeds each chunk and saves them to <code>records.json</code> in the app's data folder.</li>
   <li>The person asks a question. gollama first checks the phone's free memory and refuses at a critical level unless the app turned the guard off.</li>
   <li>The record store recalls the chunks closest to the question, at most four, each tagged with its record's title and date.</li>
-  <li>Those excerpts go into the system prompt under "Trechos do prontuário", together with the conversation so far. Older turns are summarised when the conversation grows long.</li>
-  <li>The local model answers, and each token streams back to the app through <code>Listener.onToken</code>.</li>
+  <li>Those excerpts go into the system prompt under "Trechos do prontuário", and the conversation so far is sent with them. Older turns are summarised when the conversation grows long.</li>
+  <li>The local model answers, and the Assistant streams each token back to the app through <code>Listener.onToken</code>.</li>
 </ol>
 
 <h2>What runs where</h2>
 <table>
-  <tr><th>Part</th><th>Where</th><th>What it does</th></tr>
+  <thead><tr><th scope="col">Part</th><th scope="col">Where</th><th scope="col">What it does</th></tr></thead>
+  <tbody>
   <tr><td><code>assistant/</code></td><td>Phone</td><td>The only package bound for Kotlin: chat, records, memory checks, model catalog and recommendation.</td></tr>
   <tr><td><code>internal/llamacpp/</code></td><td>Phone</td><td>cgo engine over llama.cpp, built with the <code>llamacpp</code> tag.</td></tr>
   <tr><td><code>internal/records/</code></td><td>Phone</td><td>Chunked, embedded record store with source citations.</td></tr>
-  <tr><td><code>internal/{agent,llm,memory,vector,compact,eval}</code></td><td>Phone</td><td>The agent loop and its parts.</td></tr>
-  <tr><td><code>cmd/agent</code>, <code>cmd/eval</code>, <code>cmd/inspect</code></td><td>Developer machine</td><td>Tools backed by Ollama for trying prompts and running the eval cases.</td></tr>
+  <tr><td><code>internal/{agent,llm,tools,vector,compact}</code></td><td>Phone</td><td>The agent loop, model client, embeddings and conversation summaries.</td></tr>
+  <tr><td><code>cmd/{agent,eval,inspect}</code>, <code>internal/{memory,eval,config}</code></td><td>Developer machine</td><td>Tools backed by Ollama for trying prompts and running the eval cases.</td></tr>
+  </tbody>
 </table>
 
 <h2>Choosing a model</h2>

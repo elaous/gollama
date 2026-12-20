@@ -16,7 +16,7 @@ llama.cpp or a model:
 
 ```bash
 go vet ./...
-go test ./...
+go test -race ./...
 golangci-lint run          # CI pins v2.15.0
 ```
 
@@ -25,10 +25,10 @@ The llama.cpp engine and the Android library need extra tools; the README's Buil
 
 ## Pull requests
 
-- A pull request MUST pass `go vet ./...`, `go test ./...` and `golangci-lint run` locally.
+- A pull request MUST pass `go vet ./...`, `go test -race ./...` and `golangci-lint run` locally.
 - A pull request SHOULD be small and focused on one change, and MUST describe what changed and how it was tested.
-- Tests SHOULD accompany behaviour changes. Tests MUST NOT need a real model: use the fake LLM in
-  `internal/llm` as the existing tests do.
+- Tests SHOULD accompany behaviour changes. Tests in the default build MUST NOT need a real model: use the fake
+  LLM in `internal/llm` as the existing tests do. Tagged engine tests read `GOLLAMA_TEST_MODEL` and skip without it.
 - A change to the `assistant` package changes the Kotlin API and MUST update the README's Kotlin usage section.
 - Commit subjects MUST be imperative ("Add X", not "Added X"). A body SHOULD be added only for a fact the diff
   cannot show.
@@ -40,5 +40,6 @@ The llama.cpp engine and the Android library need extra tools; the README's Buil
 
 ## Continuous integration
 
-Every pull request runs vet and tests, golangci-lint and govulncheck. None of them needs a repository secret, so
+Every pull request runs vet and tests, golangci-lint, govulncheck, and a build of the llama.cpp engine with the
+`llamacpp` tag. None of them needs a repository secret, so
 they also run on pull requests from forks and from Dependabot.
