@@ -82,3 +82,7 @@ produces `gollama.aar`. It needs `ANDROID_HOME` (Android SDK with `platforms;and
 The model MUST be a GGUF file shipped or downloaded by the app. A 1–3B instruct model at Q4 (for example Qwen2.5 or Gemma) SHOULD be the starting point; larger models are too slow on most phones. An embedding GGUF (`EmbedModelPath`) SHOULD be configured for Portuguese retrieval; without it a lexical hash embedder is used.
 
 This tool explains records and suggests questions. It MUST NOT be presented as a diagnostic tool.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately as [SECURITY.md](SECURITY.md) describes. The `about/` folder holds the project's one-page site.

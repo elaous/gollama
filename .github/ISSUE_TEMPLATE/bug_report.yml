@@ -1,0 +1,44 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security vulnerabilities MUST NOT be reported here. Use the repository's **Security** tab,
+        **Report a vulnerability**.
+
+        Do not paste real medical records, names or document text. Use made-up data that reproduces the problem.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where it runs
+      options: [Android app (gollama.aar), cmd/agent with Ollama, Go tests, Other]
+  - type: input
+    id: model
+    attributes:
+      label: Model and device
+      description: For example, Qwen2.5 1.5B Q4 on a Pixel 7.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Remove record text, personal data and file paths first.
+      render: shell
