@@ -66,6 +66,8 @@ jobs:
           check-latest: true
           cache: false
       - name: Build the Android library
+        env:
+          CGO_LDFLAGS: -Wl,-z,max-page-size=16384
         run: scripts/bind-android.sh
       - name: Collect assets
         run: |
@@ -74,6 +76,19 @@ jobs:
           cp gollama-sources.jar "release-assets/gollama_${VERSION#v}-sources.jar"
           cp LICENSE release-assets/
           cp third_party/src/llama.cpp/LICENSE release-assets/llama.cpp-LICENSE.txt
+      - name: Collect third-party licences
+        run: |
+          mkdir -p build/licenses
+          {
+            GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' -tags llamacpp ./assistant
+            go list -m -f '{{.Path}} {{.Dir}}' golang.org/x/mobile
+          } | sort -u | while read -r path dir; do
+            mkdir -p "build/licenses/$path"
+            find "$dir" -maxdepth 1 \( -iname 'LICENSE*' -o -iname 'NOTICE*' -o -iname 'COPYING*' \) -exec cp {} "build/licenses/$path/" \;
+          done
+          cp "$(go env GOROOT)/LICENSE" build/licenses/go-LICENSE
+      - name: Pack third-party licences
+        run: tar -czf release-assets/third-party-licenses.tar.gz -C build licenses
       - name: Write checksums
         working-directory: release-assets
         run: sha256sum -- * > ../checksums.txt && mv ../checksums.txt checksums.txt
@@ -100,10 +115,13 @@ jobs:
           path: release-assets
       - name: Check existing tag
         run: |
-          existing=$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/$VERSION" --jq .sha 2>/dev/null) || existing=
-          if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
-            echo "$VERSION exists at $existing, not $GITHUB_SHA" >&2
-            exit 1
+          found=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/$VERSION" --jq ".[] | select(.ref == \"refs/tags/$VERSION\") | .ref")
+          if [ -n "$found" ]; then
+            existing=$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/$VERSION" --jq .sha)
+            if [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "$VERSION exists at $existing, not $GITHUB_SHA" >&2
+              exit 1
+            fi
           fi
       - name: Publish release
         run: |
@@ -115,7 +133,9 @@ jobs:
               --title "$VERSION" --generate-notes
           else
             if [ "${#assets[@]}" -gt 0 ]; then
-              gh release upload "$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+              clobber=()
+              if [ "$draft" = true ]; then clobber=(--clobber); fi
+              gh release upload "$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" "${clobber[@]}"
             fi
             if [ "$draft" = true ]; then
               gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false
